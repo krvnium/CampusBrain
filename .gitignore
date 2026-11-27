@@ -9,3 +9,12 @@ node_modules/
 dist/
 *.db
 backend/storage/
+# Android
+android/.gradle/
+android/local.properties
+android/**/build/
+*.jks
+*.keystore
+*.apk
+*.aab
+.directory
