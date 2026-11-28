@@ -8,7 +8,11 @@ import tech.krvnium.campusbrain.data.local.CampusBrainDatabase
 import tech.krvnium.campusbrain.data.pdf.LocalDocumentStorage
 import tech.krvnium.campusbrain.data.pdf.PdfTextExtractor
 import tech.krvnium.campusbrain.data.repository.DocumentRepositoryImpl
+import tech.krvnium.campusbrain.data.repository.AttendanceRepositoryImpl
+import tech.krvnium.campusbrain.data.repository.TaskRepositoryImpl
 import tech.krvnium.campusbrain.domain.documents.DocumentRepository
+import tech.krvnium.campusbrain.domain.attendance.AttendanceRepository
+import tech.krvnium.campusbrain.domain.planner.TaskRepository
 import tech.krvnium.campusbrain.ui.inbox.InboxViewModel
 import java.io.File
 
@@ -22,10 +26,19 @@ val appModule = module {
     }
     single { get<CampusBrainDatabase>().documentDao() }
     single { get<CampusBrainDatabase>().documentChunkDao() }
+    single { get<CampusBrainDatabase>().subjectDao() }
+    single { get<CampusBrainDatabase>().attendanceRecordDao() }
+    single { get<CampusBrainDatabase>().taskDao() }
     single { LocalDocumentStorage() }
     single { PdfTextExtractor() }
     single { File(androidContext().filesDir, "documents") }
     single { androidContext().contentResolver }
+    single<AttendanceRepository> {
+        AttendanceRepositoryImpl(subjectDao = get(), recordDao = get())
+    }
+    single<TaskRepository> {
+        TaskRepositoryImpl(taskDao = get())
+    }
     single<DocumentRepository> {
         DocumentRepositoryImpl(
             contentResolver = get(),

@@ -19,4 +19,7 @@ import androidx.room.RoomDatabase
 abstract class CampusBrainDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
     abstract fun documentChunkDao(): DocumentChunkDao
+    abstract fun subjectDao(): SubjectDao
+    abstract fun attendanceRecordDao(): AttendanceRecordDao
+    abstract fun taskDao(): TaskDao
 }
