@@ -2,6 +2,11 @@ package tech.krvnium.campusbrain.ui.planner
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +69,13 @@ fun PlannerScreen(contentPadding: PaddingValues) {
     val state by viewModel.uiState.collectAsState()
     var editingTask by remember { mutableStateOf<PlannerTask?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
+    var showPermissionDeniedBanner by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) showPermissionDeniedBanner = true
+    }
 
     Scaffold(
         modifier = Modifier.padding(contentPadding),
@@ -85,6 +97,24 @@ fun PlannerScreen(contentPadding: PaddingValues) {
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (showPermissionDeniedBanner) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Reminders remain visible in-app; notification permission was denied.",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            TextButton(onClick = { showPermissionDeniedBanner = false }) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+
             if (state.isLoading) {
                 item { Text("Loading tasks…", style = MaterialTheme.typography.bodyLarge) }
             }
@@ -193,6 +223,12 @@ fun PlannerScreen(contentPadding: PaddingValues) {
                 viewModel.clearDuplicateWarning()
             },
             onSave = { task, allowDuplicate ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    task.taskReminder !is TaskReminder.None &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 if (editingTask == null) {
                     viewModel.createTask(task, allowDuplicate)
                 } else {

@@ -6,6 +6,8 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 import tech.krvnium.campusbrain.data.local.CampusBrainDatabase
 import tech.krvnium.campusbrain.data.pdf.LocalDocumentStorage
+import tech.krvnium.campusbrain.data.notifications.DeadlineReminderScheduler
+import tech.krvnium.campusbrain.data.notifications.WorkManagerDeadlineReminderScheduler
 import tech.krvnium.campusbrain.data.pdf.PdfTextExtractor
 import tech.krvnium.campusbrain.data.repository.DocumentRepositoryImpl
 import tech.krvnium.campusbrain.data.repository.AttendanceRepositoryImpl
@@ -38,8 +40,11 @@ val appModule = module {
     single<AttendanceRepository> {
         AttendanceRepositoryImpl(subjectDao = get(), recordDao = get())
     }
+    single<DeadlineReminderScheduler> {
+        WorkManagerDeadlineReminderScheduler(context = androidContext())
+    }
     single<TaskRepository> {
-        TaskRepositoryImpl(taskDao = get())
+        TaskRepositoryImpl(taskDao = get(), reminderScheduler = get())
     }
     single<DocumentRepository> {
         DocumentRepositoryImpl(
