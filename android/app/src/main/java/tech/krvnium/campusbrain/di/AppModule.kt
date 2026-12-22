@@ -13,6 +13,7 @@ import tech.krvnium.campusbrain.data.repository.TaskRepositoryImpl
 import tech.krvnium.campusbrain.domain.documents.DocumentRepository
 import tech.krvnium.campusbrain.domain.attendance.AttendanceRepository
 import tech.krvnium.campusbrain.domain.planner.TaskRepository
+import tech.krvnium.campusbrain.ui.attendance.AttendanceViewModel
 import tech.krvnium.campusbrain.ui.inbox.InboxViewModel
 import java.io.File
 
@@ -51,4 +52,5 @@ val appModule = module {
         )
     }
     viewModelOf(::InboxViewModel)
+    viewModelOf(::AttendanceViewModel)
 }

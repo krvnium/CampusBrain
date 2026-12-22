@@ -13,8 +13,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import tech.krvnium.campusbrain.ui.attendance.AttendanceScreen
 import tech.krvnium.campusbrain.ui.inbox.InboxRoute
-import tech.krvnium.campusbrain.ui.screens.AttendanceScreen
 import tech.krvnium.campusbrain.ui.screens.ChatScreen
 import tech.krvnium.campusbrain.ui.screens.PlannerScreen
 import tech.krvnium.campusbrain.ui.screens.SettingsScreen
