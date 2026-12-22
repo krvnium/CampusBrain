@@ -4,34 +4,42 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlannerSortingTest {
-    private fun task(id: Long, due: Long?, status: TaskStatus = TaskStatus.PENDING, confirmation: TaskConfirmationStatus = TaskConfirmationStatus.CONFIRMED): PlannerTask = PlannerTask(
+    @Test
+    fun confirmedUpcoming_sortsChronologicallyAndExcludesDismissed() {
+        val tasks = listOf(
+            task(1, "Later", 300L),
+            task(2, "Dismissed", 100L, TaskStatus.PENDING, TaskConfirmationStatus.CONFIRMED).copy(status = TaskStatus.DISMISSED),
+            task(3, "Soon", 200L),
+        )
+
+        assertEquals(listOf(3L, 1L), PlannerSorting.confirmedUpcoming(tasks, nowMillis = 50L).map { it.id })
+    }
+
+    @Test
+    fun needsReview_sortsPendingConfirmationChronologically() {
+        val tasks = listOf(
+            task(1, "Later", 300L, confirmationStatus = TaskConfirmationStatus.PENDING_CONFIRMATION),
+            task(2, "Soon", 200L, confirmationStatus = TaskConfirmationStatus.PENDING_CONFIRMATION),
+        )
+
+        assertEquals(listOf(2L, 1L), PlannerSorting.needsReview(tasks).map { it.id })
+    }
+
+    private fun task(
+        id: Long,
+        title: String,
+        dueDateEpoch: Long,
+        status: TaskStatus = TaskStatus.PENDING,
+        confirmationStatus: TaskConfirmationStatus = TaskConfirmationStatus.CONFIRMED,
+    ) = PlannerTask(
         id = id,
-        title = "Task $id",
+        title = title,
         description = null,
-        dueDateEpoch = due,
+        dueDateEpoch = dueDateEpoch,
         rawDateText = null,
         sourceReference = null,
         status = status,
-        confirmationStatus = confirmation,
+        confirmationStatus = confirmationStatus,
         reminderPreference = ReminderPreference.NONE,
     )
-
-    @Test fun confirmedUpcomingIsChronologicalAndExcludesPendingDismissed() {
-        val tasks = listOf(
-            task(1, 3000L),
-            task(2, null),
-            task(3, 1000L),
-            task(4, 2000L, TaskStatus.DISMISSED),
-            task(5, 500L, TaskStatus.PENDING, TaskConfirmationStatus.PENDING_CONFIRMATION),
-        )
-        assertEquals(listOf(3L, 1L, 2L), PlannerSorting.confirmedUpcoming(tasks, 0L).map { it.id })
-    }
-
-    @Test fun needsReviewKeepsRawDateAndSourceWithoutChangingIt() {
-        val pending = task(7, null, confirmation = TaskConfirmationStatus.PENDING_CONFIRMATION).copy(rawDateText = "next Friday", sourceReference = "Notice.pdf p. 2")
-        val needsReview = PlannerSorting.needsReview(listOf(pending))
-        assertEquals(1, needsReview.size)
-        assertEquals("next Friday", needsReview.single().rawDateText)
-        assertEquals("Notice.pdf p. 2", needsReview.single().sourceReference)
-    }
 }

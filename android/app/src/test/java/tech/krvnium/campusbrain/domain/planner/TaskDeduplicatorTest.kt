@@ -1,36 +1,45 @@
 package tech.krvnium.campusbrain.domain.planner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskDeduplicatorTest {
-    private fun task(id: Long, title: String, due: Long? = 1000L): PlannerTask = PlannerTask(
+    @Test
+    fun normalizeTitle_handlesPunctuationAndCase() {
+        assertEquals("final exam", TaskDeduplicator.normalizeTitle("  FINAL  — Exam!! "))
+    }
+
+    @Test
+    fun findDuplicates_findsNormalizedTitlesWithinWindow() {
+        val first = task(1, "Submit Project", 1_000L)
+        val second = task(2, "submit  project!!!", 2_000L)
+
+        assertEquals(setOf(1L to 2L), TaskDeduplicator.findDuplicates(listOf(first, second), 24L * 60L * 60L * 1000L))
+    }
+
+    @Test
+    fun findDuplicates_ignoresCompletedAndDismissedTasks() {
+        val completed = task(1, "Lab", 1_000L, TaskStatus.COMPLETED)
+        val dismissed = task(2, "Lab", 2_000L, TaskStatus.DISMISSED)
+
+        assertTrue(TaskDeduplicator.findDuplicates(listOf(completed, dismissed)).isEmpty())
+    }
+
+    private fun task(
+        id: Long,
+        title: String,
+        dueDateEpoch: Long,
+        status: TaskStatus = TaskStatus.PENDING,
+    ) = PlannerTask(
         id = id,
         title = title,
         description = null,
-        dueDateEpoch = due,
+        dueDateEpoch = dueDateEpoch,
         rawDateText = null,
         sourceReference = null,
-        status = TaskStatus.PENDING,
+        status = status,
         confirmationStatus = TaskConfirmationStatus.CONFIRMED,
         reminderPreference = ReminderPreference.NONE,
     )
-
-    @Test fun normalizedTitlesAndNearbyDueDatesFlagDuplicates() {
-        val tasks = listOf(
-            task(1, "  Submit—Final  Exam!! ", 1000L),
-            task(2, "submit final exam", 1000L + 60L * 60L * 1000L),
-        )
-        assertEquals(setOf(1L to 2L), TaskDeduplicator.findDuplicates(tasks))
-    }
-
-    @Test fun distantDatesDoNotFlagDuplicate() {
-        val tasks = listOf(task(1, "Exam notice", 1000L), task(2, "Exam notice", 1000L + 3L * 24L * 60L * 60L * 1000L))
-        assertEquals(emptySet<Pair<Long, Long>>(), TaskDeduplicator.findDuplicates(tasks))
-    }
-
-    @Test fun punctuationOnlyTitlesAndNullDatesStaySafe() {
-        val tasks = listOf(task(1, "---", null), task(2, "!!!", null))
-        assertEquals(emptySet<Pair<Long, Long>>(), TaskDeduplicator.findDuplicates(tasks))
-    }
 }

@@ -7,6 +7,7 @@ import tech.krvnium.campusbrain.data.local.TaskEntity
 import tech.krvnium.campusbrain.domain.planner.PlannerTask
 import tech.krvnium.campusbrain.domain.planner.ReminderPreference
 import tech.krvnium.campusbrain.domain.planner.TaskConfirmationStatus
+import tech.krvnium.campusbrain.domain.planner.TaskReminder
 import tech.krvnium.campusbrain.domain.planner.TaskRepository
 import tech.krvnium.campusbrain.domain.planner.TaskStatus
 
@@ -45,7 +46,8 @@ private fun TaskEntity.toPlannerTask(): PlannerTask = PlannerTask(
     sourceReference = sourceReference,
     status = TaskStatus.valueOf(status),
     confirmationStatus = TaskConfirmationStatus.valueOf(confirmationStatus),
-    reminderPreference = ReminderPreference.valueOf(reminderPreference),
+    reminderPreference = reminderPreference.toReminderPreference(),
+    taskReminder = TaskReminder.parse(reminderPreference),
 )
 
 private fun PlannerTask.toEntity(): TaskEntity = TaskEntity(
@@ -57,5 +59,26 @@ private fun PlannerTask.toEntity(): TaskEntity = TaskEntity(
     sourceReference = sourceReference,
     status = status.name,
     confirmationStatus = confirmationStatus.name,
-    reminderPreference = reminderPreference.name,
+    reminderPreference = taskReminder.serialize(),
 )
+
+private fun String.toReminderPreference(): ReminderPreference {
+    val reminder = TaskReminder.parse(this)
+    return when (reminder) {
+        TaskReminder.None -> ReminderPreference.NONE
+        is TaskReminder.BeforeDue -> when {
+            reminder.amount == 1 && reminder.unit.name == "HOURS" -> ReminderPreference.ONE_HOUR
+            reminder.amount == 1 && reminder.unit.name == "DAYS" -> ReminderPreference.ONE_DAY
+            reminder.amount == 3 && reminder.unit.name == "DAYS" -> ReminderPreference.THREE_DAYS
+            else -> ReminderPreference.NONE
+        }
+        is TaskReminder.ExactTime -> ReminderPreference.NONE
+    }
+}
+
+private fun ReminderPreference.toTaskReminderString(): String = when (this) {
+    ReminderPreference.NONE -> TaskReminder.None.serialize()
+    ReminderPreference.ONE_HOUR -> TaskReminder.BeforeDue(1, tech.krvnium.campusbrain.domain.planner.ReminderUnit.HOURS).serialize()
+    ReminderPreference.ONE_DAY -> TaskReminder.BeforeDue(1, tech.krvnium.campusbrain.domain.planner.ReminderUnit.DAYS).serialize()
+    ReminderPreference.THREE_DAYS -> TaskReminder.BeforeDue(3, tech.krvnium.campusbrain.domain.planner.ReminderUnit.DAYS).serialize()
+}
