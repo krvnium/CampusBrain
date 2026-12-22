@@ -1,6 +1,7 @@
 package tech.krvnium.campusbrain.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine as combineFlows
 import tech.krvnium.campusbrain.data.local.AttendanceRecordDao
 import tech.krvnium.campusbrain.data.local.AttendanceRecordEntity
@@ -34,7 +35,7 @@ class AttendanceRepositoryImpl(
         }
 
     override fun observeRecords(subjectId: Long): Flow<List<AttendanceRecordItem>> =
-        recordDao.observeForSubject(subjectId).combine(kotlinx.coroutines.flow.flowOf(Unit)) { records, _ ->
+        recordDao.observeForSubject(subjectId).map { records ->
             records.map { it.toDomain() }
         }
 
@@ -47,11 +48,13 @@ class AttendanceRepositoryImpl(
     }
 
     override suspend fun deleteSubject(id: Long) {
-        subjectDao.findById(id)?.let(subjectDao::delete)
+        val subject = subjectDao.findById(id) ?: return
+        subjectDao.delete(subject)
     }
 
-    override suspend fun addRecord(subjectId: Long, status: AttendanceRecordStatus, dateEpoch: Long): Long =
+    override suspend fun addRecord(subjectId: Long, status: AttendanceRecordStatus, dateEpoch: Long) {
         recordDao.insert(AttendanceRecordEntity(subjectId = subjectId, classDateEpoch = dateEpoch, status = status.name))
+    }
 
     override suspend fun updateRecord(id: Long, subjectId: Long, status: AttendanceRecordStatus, dateEpoch: Long) {
         recordDao.update(AttendanceRecordEntity(id = id, subjectId = subjectId, classDateEpoch = dateEpoch, status = status.name))

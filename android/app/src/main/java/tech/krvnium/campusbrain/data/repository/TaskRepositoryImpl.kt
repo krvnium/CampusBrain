@@ -31,7 +31,8 @@ class TaskRepositoryImpl(private val taskDao: TaskDao) : TaskRepository {
     }
 
     override suspend fun deleteTask(id: Long) {
-        taskDao.findById(id)?.let(taskDao::delete)
+        val task = taskDao.findById(id) ?: return
+        taskDao.delete(task)
     }
 }
 
