@@ -18,13 +18,16 @@ class AttendanceRepositoryImpl(
     private val recordDao: AttendanceRecordDao,
 ) : AttendanceRepository {
     override fun observeSubjects(): Flow<List<SubjectSummary>> =
-        subjectDao.observeAll().combineFlows(kotlinx.coroutines.flow.flowOf(Unit)) { subjects, _ ->
+        combineFlows(subjectDao.observeAll(), recordDao.observeAll()) { subjects, records ->
+            val recordsBySubject = records.groupBy { it.subjectId }
+
             subjects.map { subject ->
                 val target = subject.attendanceTarget ?: 75.0
-                val attended = recordDao.attendedCount(subject.id)
-                val missed = recordDao.missedCount(subject.id)
-                val cancelled = recordDao.heldCount(subject.id) - attended - missed
+                val subjectRecords = recordsBySubject[subject.id].orEmpty()
+                val attended = subjectRecords.count { it.status == AttendanceRecordStatus.ATTENDED.name }
+                val missed = subjectRecords.count { it.status == AttendanceRecordStatus.MISSED.name }
                 val totalHeld = attended + missed
+
                 SubjectSummary(
                     id = subject.id,
                     name = subject.name,

@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AttendanceRecordDao {
+    @Query("SELECT * FROM attendance_records")
+    fun observeAll(): Flow<List<AttendanceRecordEntity>>
+
     @Query("SELECT * FROM attendance_records WHERE subjectId = :subjectId ORDER BY classDateEpoch DESC, id DESC")
     fun observeForSubject(subjectId: Long): Flow<List<AttendanceRecordEntity>>
 
