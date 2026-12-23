@@ -13,6 +13,8 @@ data class InboxUiState(
     val isSearching: Boolean = false,
     val searchResults: List<DocumentSearchResult> = emptyList(),
     val isImporting: Boolean = false,
+    val importCurrent: Int = 0,
+    val importTotal: Int = 0,
     val errorMessage: String? = null,
     val noticeMessage: String? = null,
     val selectedDocument: AcademicDocument? = null,

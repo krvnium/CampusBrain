@@ -1,5 +1,6 @@
 package tech.krvnium.campusbrain.ui.inbox
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
@@ -11,7 +12,8 @@ import tech.krvnium.campusbrain.domain.documents.DocumentCategory
 
 @Composable
 fun CategoryPickerDialog(
-    onCategorySelected: (DocumentCategory) -> Unit,
+    uris: List<Uri>,
+    onCategorySelected: (List<Uri>, DocumentCategory) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -21,7 +23,7 @@ fun CategoryPickerDialog(
             Column {
                 DocumentCategory.entries.forEach { category ->
                     TextButton(
-                        onClick = { onCategorySelected(category) },
+                        onClick = { onCategorySelected(uris, category) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(category.displayName)

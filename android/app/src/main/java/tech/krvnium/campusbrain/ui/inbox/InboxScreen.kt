@@ -2,6 +2,7 @@ package tech.krvnium.campusbrain.ui.inbox
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,25 +12,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,16 +44,24 @@ fun InboxRoute(
     viewModel: InboxViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
-    var pendingDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        pendingUri = uri
+    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var pendingDeleteId by remember { mutableStateOf<Long?>(null) }
+    var showImportChooser by remember { mutableStateOf(false) }
+    val documentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        pendingUris = uris
+    }
+    val photoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20),
+    ) { uris ->
+        pendingUris = uris
     }
 
     InboxScreenContent(
         state = state,
         contentPadding = contentPadding,
-        onImportClick = { launcher.launch(arrayOf("application/pdf")) },
+        onImportClick = { showImportChooser = true },
         onQueryChange = viewModel::setSearchQuery,
         onCategoryChange = viewModel::setCategory,
         onOpenDocument = viewModel::openDocument,
@@ -62,14 +69,51 @@ fun InboxRoute(
         onDeleteDocument = { pendingDeleteId = it },
     )
 
-    val selectedUri = pendingUri
-    if (selectedUri != null) {
-        CategoryPickerDialog(
-            onCategorySelected = { category ->
-                viewModel.importPdf(selectedUri.toString(), category)
-                pendingUri = null
+    if (showImportChooser) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showImportChooser = false },
+            title = { Text("Choose what to import") },
+            text = {
+                Column {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            showImportChooser = false
+                            documentLauncher.launch(arrayOf("application/pdf", "image/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("PDFs & Files")
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            showImportChooser = false
+                            photoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Photos & Screenshots")
+                    }
+                }
             },
-            onDismiss = { pendingUri = null },
+            confirmButton = {},
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showImportChooser = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (pendingUris.isNotEmpty()) {
+        CategoryPickerDialog(
+            uris = pendingUris,
+            onCategorySelected = { uris, category ->
+                viewModel.importPdfs(uris.map(Uri::toString), category)
+                pendingUris = emptyList()
+            },
+            onDismiss = { pendingUris = emptyList() },
         )
     }
 
@@ -135,21 +179,20 @@ private fun InboxScreenContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text("Inbox", style = MaterialTheme.typography.headlineMedium)
                         Text(
                             "Your academic overview",
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
-                    Button(onClick = onImportClick, enabled = !state.isImporting) {
-                        androidx.compose.material3.Icon(
-                            imageVector = Icons.Outlined.UploadFile,
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Import PDF")
-                    }
+                }
+                Button(
+                    onClick = onImportClick,
+                    enabled = !state.isImporting,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Import")
                 }
                 Text(
                     "Your documents stay on this device.",
@@ -157,12 +200,24 @@ private fun InboxScreenContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (state.isImporting) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator()
-                        Text("Importing and extracting text locally…")
+                    if (state.importTotal > 0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    state.importCurrent.toFloat() / state.importTotal.toFloat()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text("Importing ${state.importCurrent} of ${state.importTotal}…")
+                        }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator()
+                            Text("Reprocessing locally…")
+                        }
                     }
                 }
                 state.errorMessage?.let { message ->
@@ -234,6 +289,15 @@ private fun InboxScreenContent(
                     },
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
+                Button(
+                    onClick = onImportClick,
+                    enabled = !state.isImporting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                ) {
+                    Text("Import documents")
+                }
             }
         } else {
             items(state.documents, key = { document -> document.id }) { document ->

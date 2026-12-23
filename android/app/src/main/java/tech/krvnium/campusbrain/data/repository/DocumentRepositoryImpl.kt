@@ -3,6 +3,7 @@ package tech.krvnium.campusbrain.data.repository
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.room.withTransaction
 import java.io.File
 import java.io.IOException
@@ -137,12 +138,14 @@ class DocumentRepositoryImpl(
         var stagedPdf: StagedPdf? = null
         var finalFile: File? = null
         var persistedDocument: DocumentEntity? = null
+        var displayName = uriString.substringAfterLast('/').ifBlank { "Selected document" }
         try {
             val uri = Uri.parse(uriString)
-            val displayName = resolveDisplayName(uri)
+            displayName = resolveDisplayName(uri)
+            val preferredExtension = resolvePreferredExtension(uri, displayName)
             val input = contentResolver.openInputStream(uri)
-                ?: return PdfImportResult.Failed("Could not open the selected PDF.")
-            stagedPdf = storage.stage(input, displayName, documentsDirectory)
+                ?: throw IOException("Could not open the selected file.")
+            stagedPdf = storage.stage(input, displayName, documentsDirectory, preferredExtension)
 
             documentDao.findByContentHash(stagedPdf.contentHash)?.let { existing ->
                 storage.discard(stagedPdf)
@@ -165,12 +168,15 @@ class DocumentRepositoryImpl(
                 finalFile = null
                 val duplicate = documentDao.findByContentHash(stagedPdf.contentHash)
                 return duplicate?.let { PdfImportResult.Duplicate(it.toDomain()) }
-                    ?: PdfImportResult.Failed("A duplicate document was detected; try importing again.")
+                    ?: throw IOException("A duplicate document was detected; try importing again.")
             }
 
             val processingDocument = newDocument.copy(id = insertedId)
             persistedDocument = processingDocument
-            return processDocument(processingDocument, finalFile)
+            return when (val result = processDocument(processingDocument, finalFile)) {
+                is PdfImportResult.Failed -> PdfImportResult.Failed("$displayName: ${result.message}")
+                else -> result
+            }
         } catch (cancelled: CancellationException) {
             stagedPdf?.let { runCatching { storage.discard(it) } }
             if (persistedDocument == null) {
@@ -189,17 +195,18 @@ class DocumentRepositoryImpl(
             }
             throw cancelled
         } catch (failure: Exception) {
+            Log.e("CampusBrainImport", "Import failed for $displayName", failure)
             stagedPdf?.let { runCatching { storage.discard(it) } }
             if (persistedDocument == null) {
                 finalFile?.let { runCatching { storage.deleteStored(it, documentsDirectory) } }
             } else {
                 val failed = persistedDocument.copy(
                     processingStatus = DocumentProcessingStatus.FAILED.name,
-                    errorMessage = failure.message ?: "The PDF could not be imported.",
+                    errorMessage = "$displayName: ${failure.message ?: failure.javaClass.simpleName}",
                 )
                 runCatching { documentDao.update(failed) }
             }
-            return PdfImportResult.Failed(failure.message ?: "The PDF could not be imported.")
+            return PdfImportResult.Failed("$displayName: ${failure.message ?: failure.javaClass.simpleName}")
         }
     }
 
@@ -212,6 +219,11 @@ class DocumentRepositoryImpl(
             documentDao.update(processing)
             when (val extraction = pdfTextExtractor.extract(file)) {
                 is PdfExtractionResult.Failure -> {
+                    Log.e(
+                        "CampusBrainImport",
+                        "Import failed for ${document.title}",
+                        extraction.cause ?: IllegalStateException(extraction.errorMessage),
+                    )
                     val failed = processing.copy(
                         processingStatus = DocumentProcessingStatus.FAILED.name,
                         errorMessage = extraction.errorMessage,
@@ -241,6 +253,21 @@ class DocumentRepositoryImpl(
                         emptyList()
                     }
 
+                    if (classification.status == DocumentProcessingStatus.SCANNED_OR_EMPTY) {
+                        val failureMessage = "On-device OCR did not recognize readable text in this document."
+                        val failed = updated.copy(errorMessage = failureMessage)
+                        Log.e(
+                            "CampusBrainImport",
+                            "Import failed for ${document.title}",
+                            IllegalStateException(failureMessage),
+                        )
+                        database.withTransaction {
+                            documentChunkDao.deleteForDocument(document.id)
+                            documentDao.update(failed)
+                        }
+                        return PdfImportResult.Failed(failureMessage)
+                    }
+
                     database.withTransaction {
                         documentChunkDao.deleteForDocument(document.id)
                         if (chunks.isNotEmpty()) documentChunkDao.insertAll(chunks)
@@ -253,9 +280,10 @@ class DocumentRepositoryImpl(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            Log.e("CampusBrainImport", "Import failed for ${document.title}", failure)
             val failed = processing.copy(
                 processingStatus = DocumentProcessingStatus.FAILED.name,
-                errorMessage = failure.message ?: "Could not process this PDF.",
+                errorMessage = failure.message ?: failure.javaClass.simpleName,
             )
             runCatching { documentDao.update(failed) }
             PdfImportResult.Failed(failed.errorMessage!!)
@@ -290,6 +318,28 @@ class DocumentRepositoryImpl(
         }
     }
 
+    private fun resolvePreferredExtension(uri: Uri, displayName: String): String? {
+        val mimeType = contentResolver.getType(uri)?.substringBefore(';')?.lowercase()
+        if (mimeType == "application/pdf") return ".pdf"
+        if (mimeType?.startsWith("image/") == true) {
+            return when (mimeType) {
+                "image/jpeg", "image/jpg" -> ".jpg"
+                "image/png" -> ".png"
+                "image/webp" -> ".webp"
+                "image/heic", "image/heif" -> ".heic"
+                "image/bmp", "image/x-ms-bmp" -> ".bmp"
+                else -> extensionFromName(displayName)?.takeUnless { it == ".pdf" } ?: ".jpg"
+            }
+        }
+        return extensionFromName(displayName)
+            ?: extensionFromName(uri.lastPathSegment.orEmpty())
+    }
+
+    private fun extensionFromName(name: String): String? {
+        val extension = name.substringAfterLast('.', "").substringBefore('?').lowercase()
+        return extension.takeIf { it in SUPPORTED_DOCUMENT_EXTENSIONS }?.let { ".$it" }
+    }
+
     private fun resolveDisplayName(uri: Uri): String {
         val projection = arrayOf(OpenableColumns.DISPLAY_NAME)
         val fromProvider = contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
@@ -297,6 +347,10 @@ class DocumentRepositoryImpl(
             if (nameColumn >= 0 && cursor.moveToFirst()) cursor.getString(nameColumn) else null
         }
         return fromProvider ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Untitled.pdf"
+    }
+
+    private companion object {
+        val SUPPORTED_DOCUMENT_EXTENSIONS = setOf("pdf", "jpg", "jpeg", "png", "webp", "heic", "bmp")
     }
 }
 

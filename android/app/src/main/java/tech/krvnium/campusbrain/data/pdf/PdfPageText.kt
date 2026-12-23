@@ -13,5 +13,6 @@ sealed interface PdfExtractionResult {
 
     data class Failure(
         val errorMessage: String,
+        val cause: Throwable? = null,
     ) : PdfExtractionResult
 }

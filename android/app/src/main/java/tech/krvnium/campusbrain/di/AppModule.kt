@@ -17,6 +17,8 @@ import tech.krvnium.campusbrain.data.pdf.LocalDocumentStorage
 import tech.krvnium.campusbrain.data.notifications.DeadlineReminderScheduler
 import tech.krvnium.campusbrain.data.notifications.WorkManagerDeadlineReminderScheduler
 import tech.krvnium.campusbrain.data.pdf.PdfTextExtractor
+import tech.krvnium.campusbrain.data.ocr.MlKitOcrTextExtractor
+import tech.krvnium.campusbrain.domain.documents.OcrTextExtractor
 import tech.krvnium.campusbrain.data.repository.DocumentRepositoryImpl
 import tech.krvnium.campusbrain.data.repository.AttendanceRepositoryImpl
 import tech.krvnium.campusbrain.data.repository.TaskRepositoryImpl
@@ -51,7 +53,8 @@ val appModule = module {
     single { MediaPipeTextEmbedder(androidContext()) }
     single<TextEmbeddingEngine> { get<MediaPipeTextEmbedder>() }
     single { LocalDocumentStorage() }
-    single { PdfTextExtractor() }
+    single<OcrTextExtractor> { MlKitOcrTextExtractor(androidContext()) }
+    single { PdfTextExtractor(get()) }
     single { File(androidContext().filesDir, "documents") }
     single { androidContext().contentResolver }
     single { EncryptedApiKeyStore(androidContext()) }

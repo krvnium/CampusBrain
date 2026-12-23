@@ -1,5 +1,6 @@
 package tech.krvnium.campusbrain.ui.inbox
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -97,21 +98,15 @@ class InboxViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(isImporting = true, errorMessage = null, noticeMessage = null) }
             try {
-                val result = importPdfUseCase(uri, category)
-                mutableState.update { state ->
-                    when (result) {
-                        is PdfImportResult.Imported -> state.copy(
-                            isImporting = false,
-                            noticeMessage = "Imported ${result.document.title}",
-                        )
-                        is PdfImportResult.Duplicate -> state.copy(
-                            isImporting = false,
-                            noticeMessage = "Already imported ${result.existingDocument.title}",
-                        )
-                        is PdfImportResult.Failed -> state.copy(
-                            isImporting = false,
-                            errorMessage = result.message,
-                        )
+                when (val result = importPdfUseCase(uri, category)) {
+                    is PdfImportResult.Imported -> mutableState.update {
+                        it.copy(isImporting = false, noticeMessage = "Imported ${result.document.title}")
+                    }
+                    is PdfImportResult.Duplicate -> mutableState.update {
+                        it.copy(isImporting = false, noticeMessage = "Already imported ${result.existingDocument.title}")
+                    }
+                    is PdfImportResult.Failed -> mutableState.update {
+                        it.copy(isImporting = false, errorMessage = result.message)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -121,6 +116,59 @@ class InboxViewModel(
                     it.copy(
                         isImporting = false,
                         errorMessage = failure.message ?: "The PDF could not be imported.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun importPdfs(uris: List<String>, category: DocumentCategory) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            mutableState.update {
+                it.copy(
+                    isImporting = true,
+                    importCurrent = 0,
+                    importTotal = uris.size,
+                    errorMessage = null,
+                    noticeMessage = null,
+                )
+            }
+            try {
+                val results = importPdfUseCase(uris, category) { current, total ->
+                    mutableState.update {
+                        it.copy(importCurrent = current, importTotal = total)
+                    }
+                }
+                val importedCount = results.count { it is PdfImportResult.Imported }
+                val duplicateCount = results.count { it is PdfImportResult.Duplicate }
+                val failures = results.filterIsInstance<PdfImportResult.Failed>()
+                val summary = buildString {
+                    append("Import complete: $importedCount imported, $duplicateCount duplicates, ${failures.size} failed.")
+                    if (failures.isNotEmpty()) {
+                        append(" Reasons: ")
+                        append(failures.joinToString("; ") { it.message })
+                    }
+                }
+                mutableState.update {
+                    it.copy(
+                        isImporting = false,
+                        importCurrent = 0,
+                        importTotal = 0,
+                        errorMessage = summary.takeIf { failures.isNotEmpty() },
+                        noticeMessage = summary.takeIf { failures.isEmpty() },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e("CampusBrainImport", "Import failed for ${uris.joinToString()}", failure)
+                mutableState.update {
+                    it.copy(
+                        isImporting = false,
+                        importCurrent = 0,
+                        importTotal = 0,
+                        errorMessage = failure.message ?: failure.javaClass.simpleName,
                     )
                 }
             }
