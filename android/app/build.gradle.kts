@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "tech.krvnium.campusbrain"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
@@ -19,6 +19,10 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    androidResources {
+        noCompress += listOf("tflite", "task")
     }
 
     testOptions {
@@ -59,6 +63,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.tink.android)
+    implementation(libs.mediapipe.tasks.text)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

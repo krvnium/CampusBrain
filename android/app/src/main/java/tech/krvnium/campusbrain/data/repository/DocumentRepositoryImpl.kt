@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
+import tech.krvnium.campusbrain.data.embeddings.MediaPipeTextEmbedder
 import tech.krvnium.campusbrain.data.local.CampusBrainDatabase
+import tech.krvnium.campusbrain.data.local.ChunkEmbeddingDao
+import tech.krvnium.campusbrain.data.local.ChunkEmbeddingEntity
 import tech.krvnium.campusbrain.data.local.DocumentChunkDao
 import tech.krvnium.campusbrain.data.local.DocumentChunkEntity
 import tech.krvnium.campusbrain.data.local.DocumentDao
@@ -33,12 +36,16 @@ import tech.krvnium.campusbrain.domain.documents.FtsQuerySanitizer
 import tech.krvnium.campusbrain.domain.documents.PdfImportResult
 import tech.krvnium.campusbrain.domain.documents.PdfImportStatus
 import tech.krvnium.campusbrain.domain.documents.TextChunker
+import tech.krvnium.campusbrain.domain.retrieval.TextEmbeddingEngine
+import tech.krvnium.campusbrain.domain.retrieval.VectorCodec
 
 class DocumentRepositoryImpl(
     private val contentResolver: ContentResolver,
     private val database: CampusBrainDatabase,
     private val documentDao: DocumentDao,
     private val documentChunkDao: DocumentChunkDao,
+    private val chunkEmbeddingDao: ChunkEmbeddingDao,
+    private val embeddingEngine: TextEmbeddingEngine,
     private val storage: LocalDocumentStorage,
     private val pdfTextExtractor: PdfTextExtractor,
     private val documentsDirectory: File,
@@ -104,6 +111,10 @@ class DocumentRepositoryImpl(
         }
 
         if (pendingDeletion != null) storage.finalizeDeletion(pendingDeletion)
+    }
+
+    suspend fun backfillMissingEmbeddings() = withContext(Dispatchers.IO) {
+        indexChunksBestEffort(chunkEmbeddingDao.findChunksMissingEmbeddings())
     }
 
     override suspend fun reprocessDocument(documentId: Long): PdfImportResult =
@@ -235,6 +246,7 @@ class DocumentRepositoryImpl(
                         if (chunks.isNotEmpty()) documentChunkDao.insertAll(chunks)
                         documentDao.update(updated)
                     }
+                    indexChunksBestEffort(documentChunkDao.getForDocument(document.id))
                     PdfImportResult.Imported(updated.toDomain())
                 }
             }
@@ -247,6 +259,34 @@ class DocumentRepositoryImpl(
             )
             runCatching { documentDao.update(failed) }
             PdfImportResult.Failed(failed.errorMessage!!)
+        }
+    }
+
+    private suspend fun indexChunksBestEffort(chunks: List<DocumentChunkEntity>) {
+        for (chunk in chunks) {
+            val vector = try {
+                embeddingEngine.embed(chunk.extractedText)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return
+            } ?: return
+
+            try {
+                chunkEmbeddingDao.upsert(
+                    ChunkEmbeddingEntity(
+                        chunkId = chunk.id,
+                        modelName = MediaPipeTextEmbedder.MODEL_NAME,
+                        dimensions = vector.size,
+                        vectorBlob = VectorCodec.encode(vector),
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return
+            }
         }
     }
 

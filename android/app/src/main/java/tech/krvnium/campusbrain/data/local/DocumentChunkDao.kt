@@ -45,4 +45,23 @@ interface DocumentChunkDao {
         """,
     )
     fun search(matchQuery: String, category: String?): Flow<List<DocumentSearchHit>>
+
+    @Query(
+        """
+        SELECT
+            document_chunks.id AS chunkId,
+            document_chunks.documentId AS documentId,
+            documents.title AS documentTitle,
+            document_chunks.pageNumber AS pageNumber,
+            document_chunks.extractedText AS snippet
+        FROM document_chunks_fts
+        INNER JOIN document_chunks
+            ON document_chunks.id = document_chunks_fts.rowid
+        INNER JOIN documents
+            ON documents.id = document_chunks.documentId
+        WHERE document_chunks_fts MATCH :matchQuery
+        ORDER BY documents.importedAt DESC, document_chunks.pageNumber ASC, document_chunks.chunkIndex ASC
+        """,
+    )
+    suspend fun searchForRetrieval(matchQuery: String): List<DocumentSearchHit>
 }
