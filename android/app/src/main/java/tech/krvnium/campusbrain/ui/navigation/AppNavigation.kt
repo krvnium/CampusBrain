@@ -14,9 +14,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import tech.krvnium.campusbrain.ui.attendance.AttendanceScreen
+import tech.krvnium.campusbrain.ui.chat.ChatScreen
 import tech.krvnium.campusbrain.ui.inbox.InboxRoute
 import tech.krvnium.campusbrain.ui.planner.PlannerScreen
-import tech.krvnium.campusbrain.ui.screens.ChatScreen
 import tech.krvnium.campusbrain.ui.settings.SettingsScreen
 import tech.krvnium.campusbrain.ui.theme.ThemeMode
 
@@ -66,7 +66,11 @@ fun AppNavigation(
                 InboxRoute(contentPadding = innerPadding)
             }
             composable(AppDestination.CHAT.route) {
-                ChatScreen(contentPadding = innerPadding)
+                ChatScreen(
+                    contentPadding = innerPadding,
+                    onOpenSettings = { navController.navigate(AppDestination.SETTINGS.route) },
+                    onOpenInbox = { navController.navigate(AppDestination.INBOX.route) },
+                )
             }
             composable(AppDestination.PLANNER.route) {
                 PlannerScreen(contentPadding = innerPadding)

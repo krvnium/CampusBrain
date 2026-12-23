@@ -38,10 +38,19 @@ class SettingsViewModel(
     }
 
     fun connectWithOAuth(launchAuthUrl: (String) -> Unit) {
+        val session = openRouterAuthService.createLoopbackSession()
+        mutableState.update {
+            it.copy(headlessVerifier = session.verifier, message = null)
+        }
+        openRouterAuthService.beginLoopbackAuth(session, launchAuthUrl)
+    }
+
+    fun completeLoopbackFallback(codeOrUrl: String) {
         viewModelScope.launch {
             perform("Connecting to OpenRouter…") {
-                openRouterAuthService.authenticateWithLoopback(launchAuthUrl)
+                openRouterAuthService.completeLoopbackOrFallback(codeOrUrl)
                 aiSettingsRepository.setAuthMode(AuthMode.OPENROUTER_OAUTH)
+                mutableState.update { it.copy(headlessVerifier = null) }
                 "Connected via OAuth."
             }
         }

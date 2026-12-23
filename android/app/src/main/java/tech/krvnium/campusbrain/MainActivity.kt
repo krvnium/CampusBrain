@@ -1,5 +1,6 @@
 package tech.krvnium.campusbrain
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,11 @@ import tech.krvnium.campusbrain.ui.theme.CampusBrainTheme
 import tech.krvnium.campusbrain.ui.theme.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

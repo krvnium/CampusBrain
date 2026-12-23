@@ -37,4 +37,23 @@ class OpenRouterAuthServiceTest {
     fun loopbackParserReturnsNullWhenCodeIsMissing() {
         assertNull(OpenRouterAuthService.parseLoopbackQuery("/callback?error=denied"))
     }
+
+    @Test
+    fun loopbackParserIgnoresFaviconAndPreconnectRequests() {
+        assertNull(OpenRouterAuthService.parseLoopbackRequest("GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n"))
+        assertNull(OpenRouterAuthService.parseLoopbackRequest("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n"))
+    }
+
+    @Test
+    fun pastedFallbackExtractsCodeFromCallbackUrl() {
+        assertEquals(
+            "abc123",
+            OpenRouterAuthService.extractCodeFromInput("http://127.0.0.1:48123/callback?code=abc123&state=x"),
+        )
+    }
+
+    @Test
+    fun pastedFallbackAcceptsRawCode() {
+        assertEquals("abc123", OpenRouterAuthService.extractCodeFromInput("abc123"))
+    }
 }

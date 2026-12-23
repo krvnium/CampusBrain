@@ -1,5 +1,6 @@
 package tech.krvnium.campusbrain.ui.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,10 +56,20 @@ fun SettingsScreen(
     val context = LocalContext.current
     var personalKey by remember { mutableStateOf("") }
     var personalKeyExpanded by remember { mutableStateOf(false) }
-    var headlessCode by remember { mutableStateOf("") }
+    var fallbackCode by remember { mutableStateOf("") }
+    var fallbackExpanded by remember { mutableStateOf(false) }
 
     val launchAuthUrl: (String) -> Unit = { url ->
-        CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+        try {
+            val customTabsIntent = CustomTabsIntent.Builder().build()
+            customTabsIntent.intent.putExtra(
+                "android.support.customtabs.extra.SESSION",
+                null as android.os.Bundle?,
+            )
+            customTabsIntent.launchUrl(context, Uri.parse(url))
+        } catch (_: Exception) {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
     }
 
     Column(
@@ -139,26 +150,36 @@ fun SettingsScreen(
                     ) {
                         Text("Connect with OpenRouter (OAuth)")
                     }
-                    TextButton(
+                    OutlinedButton(
                         onClick = {
-                            viewModel.beginHeadlessAuth(launchAuthUrl)
-                            headlessCode = ""
+                            fallbackExpanded = !fallbackExpanded
+                            if (fallbackExpanded && state.headlessVerifier == null) {
+                                viewModel.beginHeadlessAuth(launchAuthUrl)
+                            }
+                            fallbackCode = ""
                         },
                         enabled = !state.isWorking,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Paste OAuth Code")
+                        Text(if (fallbackExpanded) "Hide callback/code fallback" else "Having trouble? Paste callback URL or code")
                     }
-                    if (state.headlessVerifier != null) {
+                    if (fallbackExpanded) {
                         OutlinedTextField(
-                            value = headlessCode,
-                            onValueChange = { headlessCode = it },
+                            value = fallbackCode,
+                            onValueChange = { fallbackCode = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Single-use OAuth code") },
-                            singleLine = true,
+                            label = { Text("Callback URL or single-use OAuth code") },
+                            singleLine = false,
                         )
                         Button(
-                            onClick = { viewModel.completeHeadlessAuth(headlessCode) },
-                            enabled = headlessCode.isNotBlank() && !state.isWorking,
+                            onClick = {
+                                if (state.headlessVerifier != null) {
+                                    viewModel.completeHeadlessAuth(fallbackCode)
+                                } else {
+                                    viewModel.completeLoopbackFallback(fallbackCode)
+                                }
+                            },
+                            enabled = fallbackCode.isNotBlank() && !state.isWorking,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Connect with Code")

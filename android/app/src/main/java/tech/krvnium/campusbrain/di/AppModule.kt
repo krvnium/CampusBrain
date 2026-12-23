@@ -26,6 +26,7 @@ import tech.krvnium.campusbrain.domain.ai.OpenRouterChatGateway
 import tech.krvnium.campusbrain.domain.planner.TaskRepository
 import tech.krvnium.campusbrain.domain.retrieval.TextEmbeddingEngine
 import tech.krvnium.campusbrain.ui.attendance.AttendanceViewModel
+import tech.krvnium.campusbrain.ui.chat.ChatViewModel
 import tech.krvnium.campusbrain.ui.inbox.InboxViewModel
 import tech.krvnium.campusbrain.ui.planner.PlannerViewModel
 import tech.krvnium.campusbrain.ui.settings.SettingsViewModel
@@ -96,6 +97,7 @@ val appModule = module {
         )
     }
     viewModelOf(::InboxViewModel)
+    viewModelOf(::ChatViewModel)
     viewModelOf(::AttendanceViewModel)
     viewModelOf(::PlannerViewModel)
     viewModelOf(::SettingsViewModel)
