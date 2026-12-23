@@ -4,7 +4,11 @@ import androidx.room.Room
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import tech.krvnium.campusbrain.data.auth.OpenRouterAuthService
 import tech.krvnium.campusbrain.data.local.CampusBrainDatabase
+import tech.krvnium.campusbrain.data.security.EncryptedApiKeyStore
+import tech.krvnium.campusbrain.data.settings.AiSettingsRepository
+import tech.krvnium.campusbrain.data.settings.DataStoreAiSettingsRepository
 import tech.krvnium.campusbrain.data.pdf.LocalDocumentStorage
 import tech.krvnium.campusbrain.data.notifications.DeadlineReminderScheduler
 import tech.krvnium.campusbrain.data.notifications.WorkManagerDeadlineReminderScheduler
@@ -18,6 +22,7 @@ import tech.krvnium.campusbrain.domain.planner.TaskRepository
 import tech.krvnium.campusbrain.ui.attendance.AttendanceViewModel
 import tech.krvnium.campusbrain.ui.inbox.InboxViewModel
 import tech.krvnium.campusbrain.ui.planner.PlannerViewModel
+import tech.krvnium.campusbrain.ui.settings.SettingsViewModel
 import java.io.File
 
 val appModule = module {
@@ -37,6 +42,9 @@ val appModule = module {
     single { PdfTextExtractor() }
     single { File(androidContext().filesDir, "documents") }
     single { androidContext().contentResolver }
+    single { EncryptedApiKeyStore(androidContext()) }
+    single<AiSettingsRepository> { DataStoreAiSettingsRepository(androidContext()) }
+    single { OpenRouterAuthService(get()) }
     single<AttendanceRepository> {
         AttendanceRepositoryImpl(subjectDao = get(), recordDao = get())
     }
@@ -60,4 +68,5 @@ val appModule = module {
     viewModelOf(::InboxViewModel)
     viewModelOf(::AttendanceViewModel)
     viewModelOf(::PlannerViewModel)
+    viewModelOf(::SettingsViewModel)
 }
