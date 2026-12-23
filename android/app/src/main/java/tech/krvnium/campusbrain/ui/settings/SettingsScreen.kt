@@ -7,11 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,11 +36,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -61,7 +64,11 @@ fun SettingsScreen(
     var personalKeyExpanded by remember { mutableStateOf(false) }
     var fallbackCode by remember { mutableStateOf("") }
     var fallbackExpanded by remember { mutableStateOf(false) }
+    var modelDraft by rememberSaveable { mutableStateOf(state.aiSettings.selectedModelId) }
 
+    LaunchedEffect(state.aiSettings.selectedModelId) {
+        modelDraft = state.aiSettings.selectedModelId
+    }
     LaunchedEffect(state.message) {
         if (state.message == tech.krvnium.campusbrain.data.auth.OpenRouterAuthService.CONNECTED_MESSAGE) {
             fallbackCode = ""
@@ -84,9 +91,10 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
             .padding(contentPadding)
+            .consumeWindowInsets(contentPadding)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -270,11 +278,17 @@ fun SettingsScreen(
 
                     Text("Model", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
-                        value = state.modelIdDraft,
-                        onValueChange = viewModel::updateModelIdDraft,
+                        value = modelDraft,
+                        onValueChange = { modelDraft = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("OpenRouter model ID") },
                         singleLine = true,
+                        maxLines = 1,
+                        keyboardOptions = KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
                         enabled = !state.isWorking,
                     )
                     Text(
@@ -283,9 +297,9 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
-                        onClick = viewModel::saveModelId,
-                        enabled = state.modelIdDraft.trim().isNotBlank() &&
-                            state.modelIdDraft.trim() != state.aiSettings.selectedModelId &&
+                        onClick = { viewModel.saveModelId(modelDraft) },
+                        enabled = modelDraft.trim().isNotBlank() &&
+                            modelDraft.trim() != state.aiSettings.selectedModelId &&
                             !state.isWorking,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

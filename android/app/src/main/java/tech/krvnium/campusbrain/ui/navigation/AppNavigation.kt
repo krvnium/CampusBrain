@@ -4,6 +4,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,7 +61,7 @@ fun AppNavigation(
         NavHost(
             navController = navController,
             startDestination = AppDestination.INBOX.route,
-            modifier = Modifier,
+            modifier = Modifier.consumeWindowInsets(innerPadding),
         ) {
             composable(AppDestination.INBOX.route) {
                 InboxRoute(contentPadding = innerPadding)

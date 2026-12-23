@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,7 +71,8 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .imePadding(),
     ) {
         TopAppBar(
             title = { Column { Text("Campus AI"); Text(state.selectedModelId, style = MaterialTheme.typography.labelSmall) } },
@@ -148,7 +150,7 @@ fun ChatScreen(
                     onValueChange = { draft = it },
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     placeholder = { Text("Ask about your documents") },
-                    maxLines = 5,
+                    maxLines = 4,
                 )
                 IconButton(
                     onClick = {

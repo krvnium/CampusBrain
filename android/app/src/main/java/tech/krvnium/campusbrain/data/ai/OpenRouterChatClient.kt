@@ -20,8 +20,24 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import tech.krvnium.campusbrain.domain.ai.AiError
 import tech.krvnium.campusbrain.domain.ai.AiResult
-import tech.krvnium.campusbrain.domain.ai.OpenRouterChatGateway
+import tech.krvnium.campusbrain.domain.ai.OpenRouterRoutedChatGateway
 import tech.krvnium.campusbrain.domain.ai.OpenRouterErrorClassifier
+import tech.krvnium.campusbrain.domain.ai.RoutedChatResponse
+
+internal data class ParsedOpenRouterChatResponse(
+    val content: String,
+    val actualModel: String?,
+)
+
+internal fun parseOpenRouterChatResponse(responseText: String): ParsedOpenRouterChatResponse {
+    val response = Json { ignoreUnknownKeys = true }.parseToJsonElement(responseText).jsonObject
+    val content = response["choices"]!!.jsonArray.first().jsonObject["message"]!!
+        .jsonObject["content"]!!.jsonPrimitive.content
+    val actualModel = response["model"]?.let { value ->
+        runCatching { value.jsonPrimitive.content }.getOrNull()
+    }
+    return ParsedOpenRouterChatResponse(content, actualModel)
+}
 
 class OpenRouterChatClient(
     private val client: HttpClient = HttpClient(OkHttp) {
@@ -31,7 +47,7 @@ class OpenRouterChatClient(
             }
         }
     },
-) : OpenRouterChatGateway {
+) : OpenRouterRoutedChatGateway {
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun complete(
@@ -39,7 +55,17 @@ class OpenRouterChatClient(
         modelId: String,
         systemPrompt: String,
         userPrompt: String,
-    ): AiResult<String> = try {
+    ): AiResult<String> = when (val result = completeWithModel(apiKey, modelId, systemPrompt, userPrompt)) {
+        is AiResult.Success -> AiResult.Success(result.response.content)
+        is AiResult.Failure -> result
+    }
+
+    override suspend fun completeWithModel(
+        apiKey: String,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String,
+    ): AiResult<RoutedChatResponse> = try {
         val response = client.post(CHAT_COMPLETIONS_URL) {
             header(HttpHeaders.Authorization, "Bearer $apiKey")
             header("HTTP-Referer", HTTP_REFERER)
@@ -70,14 +96,11 @@ class OpenRouterChatClient(
             ) ?: AiError.UnknownError("OpenRouter request failed (HTTP ${response.status.value}).")
             AiResult.Failure(error)
         } else {
-            val content = runCatching {
-                json.parseToJsonElement(responseText)
-                    .jsonObject["choices"]!!.jsonArray.first().jsonObject["message"]!!
-                    .jsonObject["content"]!!.jsonPrimitive.content
-            }.getOrElse {
-                return AiResult.Failure(AiError.UnknownError("OpenRouter returned an unreadable chat response."))
-            }
-            AiResult.Success(content)
+            val routedResponse = runCatching { parseOpenRouterChatResponse(responseText) }
+                .getOrElse {
+                    return AiResult.Failure(AiError.UnknownError("OpenRouter returned an unreadable chat response."))
+                }
+            AiResult.Success(RoutedChatResponse(routedResponse.content, routedResponse.actualModel))
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

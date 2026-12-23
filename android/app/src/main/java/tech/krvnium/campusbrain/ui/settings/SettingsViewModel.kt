@@ -17,7 +17,6 @@ import tech.krvnium.campusbrain.data.settings.AuthMode
 
 data class SettingsUiState(
     val aiSettings: AiSettings = AiSettings(),
-    val modelIdDraft: String = AiSettings().selectedModelId,
     val isWorking: Boolean = false,
     val message: String? = null,
     val isError: Boolean = false,
@@ -39,16 +38,7 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             aiSettingsRepository.settings.collect { settings ->
-                mutableState.update { current ->
-                    current.copy(
-                        aiSettings = settings,
-                        modelIdDraft = if (current.modelIdDraft.trim() == current.aiSettings.selectedModelId) {
-                            settings.selectedModelId
-                        } else {
-                            current.modelIdDraft
-                        },
-                    )
-                }
+                mutableState.update { it.copy(aiSettings = settings) }
             }
         }
         viewModelScope.launch {
@@ -120,12 +110,8 @@ class SettingsViewModel(
         }
     }
 
-    fun updateModelIdDraft(modelId: String) {
-        mutableState.update { it.copy(modelIdDraft = modelId) }
-    }
-
-    fun saveModelId() {
-        val modelId = mutableState.value.modelIdDraft.trim()
+    fun saveModelId(modelIdDraft: String) {
+        val modelId = modelIdDraft.trim()
         if (modelId.isBlank() || modelId == mutableState.value.aiSettings.selectedModelId) return
 
         viewModelScope.launch {
@@ -139,7 +125,6 @@ class SettingsViewModel(
                             dailyLimitReached = false,
                             lastRateLimitResetEpoch = 0L,
                         ),
-                        modelIdDraft = modelId,
                         isWorking = false,
                         message = "Model saved.",
                         isError = false,
