@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CampusBrain — Connecting OpenRouter</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #11131a; color: #eceef6; display: grid; place-items: center; min-height: 100vh; padding: 24px; box-sizing: border-box; }
+    .card { max-width: 420px; width: 100%; background: #1a1d28; border: 1px solid #2c3144; border-radius: 16px; padding: 24px; text-align: center; }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    p { font-size: 0.92rem; color: #aeb6cc; line-height: 1.45; margin: 0 0 18px; }
+    .btn { display: block; width: 100%; box-sizing: border-box; padding: 13px 16px; border-radius: 10px; border: 0; font-size: 0.95rem; font-weight: 600; text-decoration: none; cursor: pointer; margin-bottom: 10px; }
+    .primary { background: #c5d1ff; color: #11131a; }
+    .secondary { background: #262b3d; color: #eceef6; }
+    code { display: block; word-break: break-all; background: #11131a; padding: 10px; border-radius: 8px; font-size: 0.8rem; color: #9fb3ff; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">Returning to CampusBrain…</h1>
+    <p id="msg">If the app did not open automatically, tap the button below.</p>
+    <a id="open-btn" class="btn primary" href="#" style="display:none;">Open CampusBrain</a>
+    <code id="code-box" style="display:none;"></code>
+    <button id="copy-btn" class="btn secondary" type="button" style="display:none;">Copy Code</button>
+  </div>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const err = params.get("error");
+    const title = document.getElementById("title");
+    const msg = document.getElementById("msg");
+    const openBtn = document.getElementById("open-btn");
+    const codeBox = document.getElementById("code-box");
+    const copyBtn = document.getElementById("copy-btn");
+
+    if (code) {
+      const deepLink = "campusbrain://oauth/callback?code=" + encodeURIComponent(code);
+      openBtn.href = deepLink;
+      openBtn.style.display = "block";
+      codeBox.textContent = code;
+      codeBox.style.display = "block";
+      copyBtn.style.display = "block";
+      copyBtn.onclick = async () => {
+        try { await navigator.clipboard.writeText(code); copyBtn.textContent = "Copied!"; }
+        catch { copyBtn.textContent = "Select and copy the code above"; }
+      };
+      setTimeout(() => { window.location.replace(deepLink); }, 150);
+    } else {
+      title.textContent = "Authorization incomplete";
+      msg.textContent = err ? ("OpenRouter returned: " + err) : "No authorization code was found in the URL.";
+    }
+  </script>
+</body>
+</html>
