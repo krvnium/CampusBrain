@@ -7,7 +7,10 @@ import tech.krvnium.campusbrain.data.settings.DAILY_LIMIT_REACHED
 import tech.krvnium.campusbrain.data.settings.LAST_RATE_LIMIT_RESET_EPOCH
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.AeadKeyTemplates
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.util.Base64
 import kotlinx.coroutines.flow.first
 import tech.krvnium.campusbrain.data.settings.aiSettingsDataStore
@@ -18,13 +21,33 @@ class EncryptedApiKeyStore(context: Context) {
     private val associatedData = "campusbrain.openrouter.api-key.v1".toByteArray(Charsets.UTF_8)
 
     private val aead: Aead by lazy {
-        AndroidKeysetManager.Builder()
+        getOrCreateKeysetManager()
+            .keysetHandle
+            .getPrimitive(Aead::class.java)
+    }
+
+    private fun getOrCreateKeysetManager(): AndroidKeysetManager {
+        val keysetPreferences =
+            appContext.getSharedPreferences(KEYSET_PREFERENCES, Context.MODE_PRIVATE)
+
+        return try {
+            createKeysetManager()
+        } catch (exception: IOException) {
+            if (keysetPreferences.contains(KEYSET_NAME)) throw exception
+            createKeysetManager()
+        } catch (exception: GeneralSecurityException) {
+            if (keysetPreferences.contains(KEYSET_NAME)) throw exception
+            createKeysetManager()
+        }
+    }
+
+    private fun createKeysetManager(): AndroidKeysetManager {
+        AeadConfig.register()
+        return AndroidKeysetManager.Builder()
             .withSharedPref(appContext, KEYSET_NAME, KEYSET_PREFERENCES)
             .withKeyTemplate(AeadKeyTemplates.AES256_GCM)
             .withMasterKeyUri(MASTER_KEY_URI)
             .build()
-            .keysetHandle
-            .getPrimitive(Aead::class.java)
     }
 
     suspend fun save(apiKey: String) {

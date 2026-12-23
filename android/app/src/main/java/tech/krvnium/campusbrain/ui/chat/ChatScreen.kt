@@ -1,6 +1,8 @@
 package tech.krvnium.campusbrain.ui.chat
 
 import android.app.DatePickerDialog
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -235,12 +237,25 @@ private fun AssistantMessageCard(message: AssistantMessage, state: ChatUiState, 
             shape = MaterialTheme.shapes.large,
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(message.answerText, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "AI-generated · retrieved context: ${message.citations.size} chunks · ${message.modelId}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Markdown(
+                    content = message.answerText,
+                    colors = markdownColor(text = MaterialTheme.colorScheme.onSurfaceVariant),
                 )
+                if (message.isLocalGuardrailMessage && !message.askAnywayUsed) {
+                    OutlinedButton(
+                        onClick = { viewModel.askAnyway(message.id.toString()) },
+                        enabled = !state.isLoading && !state.dailyLimitReached,
+                    ) {
+                        Text("Ask anyway (uses 1 AI request)")
+                    }
+                }
+                if (!message.isLocalGuardrailMessage) {
+                    Text(
+                        "AI-generated · retrieved context: ${message.citations.size} chunks · ${message.modelId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 message.citations.forEach { citation ->
                     AssistChip(
                         onClick = { viewModel.openCitation(citation) },

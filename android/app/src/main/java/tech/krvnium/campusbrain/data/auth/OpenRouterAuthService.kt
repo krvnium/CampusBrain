@@ -8,205 +8,145 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
 import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import tech.krvnium.campusbrain.data.security.EncryptedApiKeyStore
+import tech.krvnium.campusbrain.data.settings.AiSettingsRepository
 import tech.krvnium.campusbrain.domain.auth.PkceGenerator
 
-class OpenRouterAuthService(private val apiKeyStore: EncryptedApiKeyStore) {
+class OpenRouterAuthService(
+    private val apiKeyStore: EncryptedApiKeyStore,
+    private val settingsRepository: AiSettingsRepository,
+) {
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
         }
     }
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableStatus = MutableStateFlow(OpenRouterAuthStatus())
     val status: StateFlow<OpenRouterAuthStatus> = mutableStatus.asStateFlow()
 
-    @Volatile
-    private var pendingVerifier: String? = null
-
-    fun createLoopbackSession(): LoopbackAuthSession {
+    suspend fun createOAuthSession(): OAuthAuthSession {
         val verifier = PkceGenerator.generateVerifier()
-        pendingVerifier = verifier
+        settingsRepository.setPendingCodeVerifier(verifier)
         val challenge = PkceGenerator.challengeFor(verifier)
-        return LoopbackAuthSession(challenge = challenge, verifier = verifier)
+        mutableStatus.value = OpenRouterAuthStatus(isWaitingForCallback = true)
+        return OAuthAuthSession(authorizationUrl = buildOAuthUrl(challenge))
     }
 
-    fun getPendingVerifier(): String? = pendingVerifier
+    suspend fun getPendingVerifier(): String? = settingsRepository.getPendingCodeVerifier()
 
-    fun beginLoopbackAuth(session: LoopbackAuthSession, launchAuthUrl: (String) -> Unit) {
-        appScope.launch {
-            try {
-                ServerSocket(0, 1, InetAddress.getByName(LOOPBACK_HOST)).use { server ->
-                    server.soTimeout = LOOPBACK_TIMEOUT_MILLIS
-                    withContext(Dispatchers.Main) {
-                        launchAuthUrl(buildLoopbackAuthUrl(server.localPort, session.challenge))
-                    }
-                    mutableStatus.value = OpenRouterAuthStatus(isWaitingForCallback = true)
-
-                    while (server.isBound) {
-                        val socket = try {
-                            server.accept()
-                        } catch (_: java.net.SocketTimeoutException) {
-                            mutableStatus.value = OpenRouterAuthStatus(message = "OpenRouter callback timed out.")
-                            break
-                        }
-                        val code = socket.use(::receiveLoopbackCode)
-                        if (code != null) {
-                            exchangeCodeAndSave(code, session.verifier)
-                            pendingVerifier = null
-                            break
-                        }
-                    }
-                }
-            } catch (failure: Exception) {
-                mutableStatus.value = OpenRouterAuthStatus(message = failure.message ?: "OpenRouter connection failed.")
-            }
-        }
-    }
-
-    fun createHeadlessAuthSession(): HeadlessAuthSession {
-        val verifier = PkceGenerator.generateVerifier()
-        pendingVerifier = verifier
-        val challenge = PkceGenerator.challengeFor(verifier)
-        return HeadlessAuthSession(
-            authorizationUrl = buildHeadlessAuthUrl(challenge),
-            verifier = verifier,
-        )
-    }
-
-    suspend fun completeHeadlessAuth(code: String, verifier: String) {
-        val extracted = extractCodeFromInput(code)
-            ?: throw IllegalArgumentException("Enter a callback URL or OAuth code.")
-        exchangeCodeAndSave(extracted, verifier)
-        pendingVerifier = null
-    }
-
-    suspend fun completeLoopbackOrFallback(codeOrUrl: String) {
-        val verifier = pendingVerifier ?: throw IllegalStateException("Start OpenRouter connection again.")
+    suspend fun completePendingAuth(codeOrUrl: String) {
         val code = extractCodeFromInput(codeOrUrl)
             ?: throw IllegalArgumentException("Enter a callback URL or OAuth code.")
+        val verifier = settingsRepository.getPendingCodeVerifier()
+            ?: throw IllegalStateException(MISSING_VERIFIER_MESSAGE)
+
         exchangeCodeAndSave(code, verifier)
-        pendingVerifier = null
-        mutableStatus.value = OpenRouterAuthStatus(message = "Connected via OAuth.")
+        settingsRepository.clearPendingCodeVerifier()
+        mutableStatus.value = OpenRouterAuthStatus(message = CONNECTED_MESSAGE)
+    }
+
+    suspend fun clearPendingAuth() {
+        settingsRepository.clearPendingCodeVerifier()
+        mutableStatus.value = OpenRouterAuthStatus()
     }
 
     suspend fun checkKeyStatus(): OpenRouterKeyStatus {
         val key = apiKeyStore.read() ?: throw IllegalStateException("No OpenRouter key is connected.")
         val response = client.get(KEY_STATUS_URL) { bearerAuth(key) }
-        check(response.status.value in 200..299) { "OpenRouter could not verify this key (HTTP ${response.status.value})." }
+        check(response.status.value in 200..299) {
+            "OpenRouter could not verify this key (HTTP ${response.status.value})."
+        }
         return response.body<KeyStatusResponse>().data.toPublicStatus()
     }
 
     private suspend fun exchangeCodeAndSave(code: String, verifier: String) {
         mutableStatus.value = OpenRouterAuthStatus(isWorking = true)
-        val response = client.post(KEY_EXCHANGE_URL) {
-            contentType(ContentType.Application.Json)
-            setBody(ExchangeCodeRequest(code = code, codeVerifier = verifier, codeChallengeMethod = "S256"))
-        }
-        check(response.status.value in 200..299) { "OpenRouter authorization failed (HTTP ${response.status.value})." }
-        val key = response.body<ExchangeCodeResponse>().key
-        require(key.startsWith("sk-or-v1-")) { "OpenRouter returned an invalid API key." }
-        apiKeyStore.save(key)
-        mutableStatus.value = OpenRouterAuthStatus(message = "Connected via OAuth.")
-    }
-
-    private fun receiveLoopbackCode(socket: Socket): String? {
-        val requestText = socket.getInputStream().bufferedReader(StandardCharsets.US_ASCII).use { reader ->
-            buildString {
-                repeat(12) {
-                    val line = reader.readLine() ?: return@repeat
-                    appendLine(line)
-                    if (line.isBlank()) return@repeat
-                }
+        try {
+            val response = client.post(KEY_EXCHANGE_URL) {
+                contentType(ContentType.Application.Json)
+                setBody(ExchangeCodeRequest(code = code, codeVerifier = verifier, codeChallengeMethod = "S256"))
             }
-        }
-        val code = parseLoopbackRequest(requestText)
-        if (code != null) {
-            writeResponse(socket, status = "200 OK", message = SUCCESS_PAGE)
-        } else {
-            // Ignore empty/preconnect, favicon, and unrelated requests; keep listening.
-        }
-        return code
-    }
+            if (response.status.value !in 200..299) {
+                val responseText = response.bodyAsText()
+                throw IllegalStateException(
+                    errorMessage(responseText, response.status.value),
+                )
+            }
 
-    private fun writeResponse(socket: Socket, status: String, message: String) {
-        val body = """<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=campusbrain://auth/openrouter-done"><title>CampusBrain</title></head><body><p>Connected! Returning to CampusBrain…</p><p><a href="campusbrain://auth/openrouter-done">Return to CampusBrain</a></p></body></html>"""
-        val bytes = body.toByteArray(StandardCharsets.UTF_8)
-        socket.getOutputStream().apply {
-            write("HTTP/1.1 $status\r\n".toByteArray(StandardCharsets.US_ASCII))
-            write("Content-Type: text/html; charset=UTF-8\r\n".toByteArray(StandardCharsets.US_ASCII))
-            write("Connection: close\r\n".toByteArray(StandardCharsets.US_ASCII))
-            write("Content-Length: ${bytes.size}\r\n\r\n".toByteArray(StandardCharsets.US_ASCII))
-            write(bytes)
-            flush()
+            val key = response.body<ExchangeCodeResponse>().key
+            require(key.startsWith("sk-or-v1-")) { "OpenRouter returned an invalid API key." }
+            apiKeyStore.save(key)
+            mutableStatus.value = OpenRouterAuthStatus(message = CONNECTED_MESSAGE)
+        } catch (failure: Exception) {
+            mutableStatus.value = OpenRouterAuthStatus(message = failure.message ?: "OpenRouter connection failed.")
+            throw failure
         }
     }
 
     companion object {
-        private const val LOOPBACK_HOST = "127.0.0.1"
-        private const val LOOPBACK_TIMEOUT_MILLIS = 300_000
+        const val MISSING_VERIFIER_MESSAGE =
+            "No active OAuth session found. Tap 'Connect with OpenRouter (OAuth)' first, then return or paste the code."
+        const val CONNECTED_MESSAGE = "Connected via OpenRouter"
+        private const val CALLBACK_URL_ENCODED =
+            "https%3A%2F%2Fkrvnium.github.io%2FCampusBrain%2Foauth-callback.html"
         private const val KEY_EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys"
         private const val KEY_STATUS_URL = "https://openrouter.ai/api/v1/key"
-        private const val SUCCESS_PAGE = "connected"
 
-        fun buildLoopbackAuthUrl(port: Int, challenge: String): String =
-            "https://openrouter.ai/auth?callback_url=http://127.0.0.1:$port/callback" +
+        fun buildOAuthUrl(challenge: String): String =
+            "https://openrouter.ai/auth?callback_url=$CALLBACK_URL_ENCODED" +
                 "&code_challenge=$challenge&code_challenge_method=S256"
 
-        fun buildHeadlessAuthUrl(challenge: String): String =
-            "https://openrouter.ai/auth?code_challenge=$challenge" +
-                "&code_challenge_method=S256&key_label=CampusBrain"
-
-        fun parseLoopbackRequest(requestText: String): String? {
-            val requestLine = requestText.lineSequence().firstOrNull()?.trim().orEmpty()
-            val parts = requestLine.split(' ').filter(String::isNotBlank)
-            if (parts.size < 2 || parts[0] != "GET") return null
-            val target = parts[1]
-            if (target.startsWith("/favicon.ico")) return null
-            val path = target.substringBefore('?')
-            if (path != "/callback") return null
-            return parseLoopbackQuery(target)
-        }
-
-        fun parseLoopbackQuery(requestTarget: String): String? = runCatching {
-            val query = requestTarget.substringAfter('?', missingDelimiterValue = "")
-            query.split('&').firstNotNullOfOrNull { pair ->
-                val key = URLDecoder.decode(pair.substringBefore('='), StandardCharsets.UTF_8)
-                if (key != "code") return@firstNotNullOfOrNull null
-                URLDecoder.decode(pair.substringAfter('=', missingDelimiterValue = ""), StandardCharsets.UTF_8)
-                    .takeIf(String::isNotBlank)
-            }
-        }.getOrNull()
-
         fun extractCodeFromInput(input: String): String? {
-            val trimmed = input.trim()
-            if (trimmed.isBlank()) return null
-            val fromUrl = runCatching {
-                val marker = trimmed.indexOf('?')
-                if (marker >= 0) parseLoopbackQuery(trimmed.substring(marker)) else null
+            val normalized = input.replace("\\s+".toRegex(), "")
+            if (normalized.isBlank()) return null
+
+            val isCallbackUrl = CALLBACK_SCHEMES.any { normalized.startsWith(it, ignoreCase = true) }
+            if (!isCallbackUrl) return normalized
+
+            val query = normalized.substringAfter('?', missingDelimiterValue = "").substringBefore('#')
+            if (query.isBlank()) return null
+            return runCatching {
+                query.split('&').firstNotNullOfOrNull { pair ->
+                    val key = URLDecoder.decode(pair.substringBefore('='), Charsets.UTF_8.name())
+                    if (key != "code") return@firstNotNullOfOrNull null
+                    URLDecoder.decode(pair.substringAfter('=', missingDelimiterValue = ""), Charsets.UTF_8.name())
+                        .takeIf(String::isNotBlank)
+                }
             }.getOrNull()
-            return fromUrl ?: trimmed.takeIf { !it.contains("?") && !it.contains("=") && !it.contains("/") }
         }
+
+        private fun errorMessage(responseText: String, statusCode: Int): String {
+            val body = responseText.trim()
+            val parsed = runCatching {
+                val root = Json.parseToJsonElement(body).jsonObject
+                val error = root["error"]
+                when (error) {
+                    is JsonPrimitive -> error.content
+                    is JsonObject -> error["message"]?.jsonPrimitive?.content
+                    else -> root["message"]?.jsonPrimitive?.content
+                }
+            }.getOrNull()?.takeIf(String::isNotBlank)
+            return parsed ?: body.takeIf(String::isNotBlank)
+                ?: "OpenRouter authorization failed (HTTP $statusCode)."
+        }
+
+        private val CALLBACK_SCHEMES = listOf("https://", "http://", "campusbrain://")
     }
 }
 
@@ -216,9 +156,7 @@ data class OpenRouterAuthStatus(
     val message: String? = null,
 )
 
-data class LoopbackAuthSession(val challenge: String, val verifier: String)
-data class HeadlessAuthSession(val authorizationUrl: String, val verifier: String)
-
+data class OAuthAuthSession(val authorizationUrl: String)
 data class OpenRouterKeyStatus(val label: String?, val limit: Double?, val limitRemaining: Double?, val isFreeTier: Boolean?)
 
 @Serializable

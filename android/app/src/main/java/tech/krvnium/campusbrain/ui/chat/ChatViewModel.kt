@@ -15,10 +15,13 @@ import kotlinx.coroutines.launch
 import tech.krvnium.campusbrain.data.settings.AiSettingsRepository
 import tech.krvnium.campusbrain.data.settings.AuthMode
 import tech.krvnium.campusbrain.domain.ai.AiError
+import tech.krvnium.campusbrain.domain.ai.AcademicScopeDecision
+import tech.krvnium.campusbrain.domain.ai.AcademicScopeGuard
 import tech.krvnium.campusbrain.domain.ai.AiResult
 import tech.krvnium.campusbrain.domain.ai.AskAcademicQuestionUseCase
 import tech.krvnium.campusbrain.domain.ai.CandidateDeadline
 import tech.krvnium.campusbrain.domain.ai.ChatCitation
+import tech.krvnium.campusbrain.domain.ai.GroundedAiResponse
 import tech.krvnium.campusbrain.domain.ai.OpenRouterErrorClassifier
 import tech.krvnium.campusbrain.domain.documents.DocumentRepository
 import tech.krvnium.campusbrain.domain.planner.PlannerTask
@@ -39,6 +42,7 @@ class ChatViewModel(
 
     private var nextMessageId = 0L
     private var questionJob: Job? = null
+    internal var askQuestionOverride: (suspend (String) -> AiResult<GroundedAiResponse>)? = null
 
     init {
         viewModelScope.launch {
@@ -62,11 +66,31 @@ class ChatViewModel(
         }
     }
 
-    fun sendQuestion(query: String) {
+    fun sendQuestion(query: String, bypassScopeGuard: Boolean = false) {
         val trimmedQuery = query.trim()
         if (trimmedQuery.isBlank()) return
         val current = mutableUiState.value
         if (current.isLoading) return
+        if (!bypassScopeGuard && AcademicScopeGuard.evaluate(trimmedQuery) is AcademicScopeDecision.BlockedTutoring) {
+            val userMessage = UserMessage(nextMessageId++, trimmedQuery)
+            val guardrailMessage = AssistantMessage(
+                id = nextMessageId++,
+                answerText = LOCAL_GUARDRAIL_MESSAGE,
+                citations = emptyList(),
+                candidateDeadlines = emptyList(),
+                modelId = "CampusBrain",
+                isLocalGuardrailMessage = true,
+                originalQuery = trimmedQuery,
+            )
+            mutableUiState.update { state ->
+                state.copy(
+                    messages = state.messages + userMessage + guardrailMessage,
+                    error = null,
+                    failedQuestion = null,
+                )
+            }
+            return
+        }
         if (current.dailyLimitReached) {
             mutableUiState.update {
                 it.copy(
@@ -89,6 +113,26 @@ class ChatViewModel(
         requestQuestion(question, appendUserMessage = false)
     }
 
+    fun askAnyway(messageId: String) {
+        val id = messageId.toLongOrNull() ?: return
+        val current = mutableUiState.value
+        if (current.isLoading || current.dailyLimitReached) return
+        val guardrail = current.messages.filterIsInstance<AssistantMessage>()
+            .firstOrNull { it.id == id && it.isLocalGuardrailMessage && !it.askAnywayUsed }
+            ?: return
+        val originalQuery = guardrail.originalQuery ?: return
+
+        mutableUiState.update { state ->
+            state.copy(
+                messages = state.messages.map { message ->
+                    if (message.id == id && message is AssistantMessage) message.copy(askAnywayUsed = true)
+                    else message
+                },
+            )
+        }
+        requestQuestion(originalQuery, appendUserMessage = false)
+    }
+
     private fun requestQuestion(question: String, appendUserMessage: Boolean) {
         if (mutableUiState.value.isLoading) return
         val userMessage = if (appendUserMessage) UserMessage(nextMessageId++, question) else null
@@ -103,7 +147,7 @@ class ChatViewModel(
         }
         questionJob = viewModelScope.launch {
             val result = try {
-                askAcademicQuestion(question)
+                askQuestionOverride?.invoke(question) ?: askAcademicQuestion(question)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -332,3 +376,5 @@ class ChatViewModel(
             modelId = modelId,
         )
 }
+
+private const val LOCAL_GUARDRAIL_MESSAGE = "CampusBrain is an academic organizer for your uploaded documents, syllabus structure, and deadlines—not a full tutor. Skipping this request saves your daily OpenRouter quota. Try asking what subtopics or dates are listed in your files, or tap Ask anyway below."

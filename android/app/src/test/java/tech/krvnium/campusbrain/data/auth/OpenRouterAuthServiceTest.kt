@@ -3,49 +3,47 @@ package tech.krvnium.campusbrain.data.auth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import tech.krvnium.campusbrain.ui.settings.SettingsUiState
+import tech.krvnium.campusbrain.ui.settings.missingVerifierUiState
 
 class OpenRouterAuthServiceTest {
     private val challenge = "challenge_value-123"
 
     @Test
-    fun loopbackAuthUrlContainsCallbackAndPkceParameters() {
+    fun oauthUrlUsesEncodedGitHubPagesCallbackAndPkceParameters() {
         assertEquals(
-            "https://openrouter.ai/auth?callback_url=http://127.0.0.1:48123/callback" +
+            "https://openrouter.ai/auth?callback_url=https%3A%2F%2Fkrvnium.github.io%2FCampusBrain%2Foauth-callback.html" +
                 "&code_challenge=$challenge&code_challenge_method=S256",
-            OpenRouterAuthService.buildLoopbackAuthUrl(port = 48123, challenge = challenge),
+            OpenRouterAuthService.buildOAuthUrl(challenge),
         )
     }
 
     @Test
-    fun headlessAuthUrlContainsPkceAndCampusBrainLabel() {
+    fun extractorHandlesWhitespaceWrappedCallbackUrl() {
         assertEquals(
-            "https://openrouter.ai/auth?code_challenge=$challenge" +
-                "&code_challenge_method=S256&key_label=CampusBrain",
-            OpenRouterAuthService.buildHeadlessAuthUrl(challenge),
+            "abc123",
+            OpenRouterAuthService.extractCodeFromInput("  https://openrouter.ai/\ncallback?\ncode=abc123&state=x  "),
         )
     }
 
     @Test
-    fun loopbackParserExtractsAndDecodesCodeQueryParameter() {
+    fun extractorHandlesCampusBrainDeepLink() {
         assertEquals(
-            "single use/code+value",
-            OpenRouterAuthService.parseLoopbackQuery("/callback?state=x&code=single%20use%2Fcode%2Bvalue"),
+            "abc123",
+            OpenRouterAuthService.extractCodeFromInput("campusbrain://oauth/callback?code=abc123"),
         )
     }
 
     @Test
-    fun loopbackParserReturnsNullWhenCodeIsMissing() {
-        assertNull(OpenRouterAuthService.parseLoopbackQuery("/callback?error=denied"))
+    fun extractorHandlesHttpsCallbackUrl() {
+        assertEquals(
+            "abc123",
+            OpenRouterAuthService.extractCodeFromInput("https://example.test/?code=abc123"),
+        )
     }
 
     @Test
-    fun loopbackParserIgnoresFaviconAndPreconnectRequests() {
-        assertNull(OpenRouterAuthService.parseLoopbackRequest("GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n"))
-        assertNull(OpenRouterAuthService.parseLoopbackRequest("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n"))
-    }
-
-    @Test
-    fun pastedFallbackExtractsCodeFromCallbackUrl() {
+    fun extractorHandlesLoopbackCallbackUrlFromExistingOAuthSessions() {
         assertEquals(
             "abc123",
             OpenRouterAuthService.extractCodeFromInput("http://127.0.0.1:48123/callback?code=abc123&state=x"),
@@ -53,7 +51,24 @@ class OpenRouterAuthServiceTest {
     }
 
     @Test
-    fun pastedFallbackAcceptsRawCode() {
-        assertEquals("abc123", OpenRouterAuthService.extractCodeFromInput("abc123"))
+    fun extractorAcceptsRawCode() {
+        assertEquals("abc123", OpenRouterAuthService.extractCodeFromInput(" abc\n123 "))
+    }
+
+    @Test
+    fun missingVerifierProducesVisibleSettingsErrorState() {
+        val state = missingVerifierUiState(SettingsUiState(isWorking = true))
+
+        assertEquals(false, state.isWorking)
+        assertEquals(true, state.isError)
+        assertEquals(
+            "No active OAuth session found. Tap 'Connect with OpenRouter (OAuth)' first, then return or paste the code.",
+            state.message,
+        )
+    }
+
+    @Test
+    fun invalidInputReturnsNull() {
+        assertNull(OpenRouterAuthService.extractCodeFromInput("https://example.test/?error=denied"))
     }
 }

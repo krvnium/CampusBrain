@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.browser.customtabs.CustomTabsIntent
 import org.koin.androidx.compose.koinViewModel
-import tech.krvnium.campusbrain.data.settings.ALTERNATE_MODEL_ID
 import tech.krvnium.campusbrain.data.settings.AuthMode
-import tech.krvnium.campusbrain.data.settings.DEFAULT_MODEL_ID
 import tech.krvnium.campusbrain.ui.theme.ThemeMode
 
 @Composable
@@ -58,6 +61,12 @@ fun SettingsScreen(
     var personalKeyExpanded by remember { mutableStateOf(false) }
     var fallbackCode by remember { mutableStateOf("") }
     var fallbackExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.message) {
+        if (state.message == tech.krvnium.campusbrain.data.auth.OpenRouterAuthService.CONNECTED_MESSAGE) {
+            fallbackCode = ""
+        }
+    }
 
     val launchAuthUrl: (String) -> Unit = { url ->
         try {
@@ -75,6 +84,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
             .padding(horizontal = 24.dp, vertical = 28.dp),
@@ -153,9 +163,6 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             fallbackExpanded = !fallbackExpanded
-                            if (fallbackExpanded && state.headlessVerifier == null) {
-                                viewModel.beginHeadlessAuth(launchAuthUrl)
-                            }
                             fallbackCode = ""
                         },
                         enabled = !state.isWorking,
@@ -172,18 +179,27 @@ fun SettingsScreen(
                             singleLine = false,
                         )
                         Button(
-                            onClick = {
-                                if (state.headlessVerifier != null) {
-                                    viewModel.completeHeadlessAuth(fallbackCode)
-                                } else {
-                                    viewModel.completeLoopbackFallback(fallbackCode)
-                                }
-                            },
+                            onClick = { viewModel.connectWithCode(fallbackCode) },
                             enabled = fallbackCode.isNotBlank() && !state.isWorking,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Connect with Code")
+                            if (state.isWorking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.size(8.dp))
+                            }
+                            Text(if (state.isWorking) "Connecting…" else "Connect with Code")
                         }
+                    }
+                    state.message?.let { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.isError) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                        )
                     }
 
                     OutlinedButton(
@@ -253,29 +269,27 @@ fun SettingsScreen(
                     }
 
                     Text("Model", style = MaterialTheme.typography.titleMedium)
-                    ModelChoice(
-                        modelId = DEFAULT_MODEL_ID,
-                        selectedModelId = state.aiSettings.selectedModelId,
-                        onSelect = viewModel::setSelectedModelId,
-                    )
-                    ModelChoice(
-                        modelId = ALTERNATE_MODEL_ID,
-                        selectedModelId = state.aiSettings.selectedModelId,
-                        onSelect = viewModel::setSelectedModelId,
-                    )
                     OutlinedTextField(
-                        value = state.aiSettings.selectedModelId,
-                        onValueChange = viewModel::setSelectedModelId,
+                        value = state.modelIdDraft,
+                        onValueChange = viewModel::updateModelIdDraft,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Custom model ID or selected model") },
+                        label = { Text("OpenRouter model ID") },
                         singleLine = true,
+                        enabled = !state.isWorking,
                     )
-                    state.message?.let { message ->
-                        Text(
-                            message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    Text(
+                        "Default: openrouter/free — enter any OpenRouter model ID",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = viewModel::saveModelId,
+                        enabled = state.modelIdDraft.trim().isNotBlank() &&
+                            state.modelIdDraft.trim() != state.aiSettings.selectedModelId &&
+                            !state.isWorking,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Save Model")
                     }
                 }
             }
@@ -292,28 +306,6 @@ private fun ConnectionBadge(authMode: AuthMode) {
     }
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
         Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-    }
-}
-
-@Composable
-private fun ModelChoice(
-    modelId: String,
-    selectedModelId: String,
-    onSelect: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(
-                selected = modelId == selectedModelId,
-                role = Role.RadioButton,
-                onClick = { onSelect(modelId) },
-            )
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = modelId == selectedModelId, onClick = null)
-        Text(modelId, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 

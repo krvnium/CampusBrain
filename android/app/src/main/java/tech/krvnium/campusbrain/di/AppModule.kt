@@ -4,6 +4,7 @@ import androidx.room.Room
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
+import tech.krvnium.campusbrain.data.auth.OAuthCallbackRelay
 import tech.krvnium.campusbrain.data.auth.OpenRouterAuthService
 import tech.krvnium.campusbrain.data.ai.OpenRouterChatClient
 import tech.krvnium.campusbrain.data.embeddings.MediaPipeTextEmbedder
@@ -55,7 +56,8 @@ val appModule = module {
     single { androidContext().contentResolver }
     single { EncryptedApiKeyStore(androidContext()) }
     single<AiSettingsRepository> { DataStoreAiSettingsRepository(androidContext()) }
-    single { OpenRouterAuthService(get()) }
+    single { OpenRouterAuthService(get(), get()) }
+    single { OAuthCallbackRelay() }
     single<OpenRouterChatGateway> { OpenRouterChatClient() }
     single {
         AskAcademicQuestionUseCase(

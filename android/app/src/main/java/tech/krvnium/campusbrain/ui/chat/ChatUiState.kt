@@ -20,6 +20,9 @@ data class AssistantMessage(
     val citations: List<ChatCitation>,
     val candidateDeadlines: List<CandidateDeadlineCardState>,
     val modelId: String,
+    val isLocalGuardrailMessage: Boolean = false,
+    val originalQuery: String? = null,
+    val askAnywayUsed: Boolean = false,
 ) : ChatMessage
 
 data class CandidateDeadlineCardState(
