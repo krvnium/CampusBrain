@@ -5,6 +5,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 import tech.krvnium.campusbrain.data.auth.OpenRouterAuthService
+import tech.krvnium.campusbrain.data.ai.OpenRouterChatClient
 import tech.krvnium.campusbrain.data.embeddings.MediaPipeTextEmbedder
 import tech.krvnium.campusbrain.data.local.CampusBrainDatabase
 import tech.krvnium.campusbrain.data.repository.LocalKnowledgeRetriever
@@ -20,6 +21,8 @@ import tech.krvnium.campusbrain.data.repository.AttendanceRepositoryImpl
 import tech.krvnium.campusbrain.data.repository.TaskRepositoryImpl
 import tech.krvnium.campusbrain.domain.documents.DocumentRepository
 import tech.krvnium.campusbrain.domain.attendance.AttendanceRepository
+import tech.krvnium.campusbrain.domain.ai.AskAcademicQuestionUseCase
+import tech.krvnium.campusbrain.domain.ai.OpenRouterChatGateway
 import tech.krvnium.campusbrain.domain.planner.TaskRepository
 import tech.krvnium.campusbrain.domain.retrieval.TextEmbeddingEngine
 import tech.krvnium.campusbrain.ui.attendance.AttendanceViewModel
@@ -52,6 +55,15 @@ val appModule = module {
     single { EncryptedApiKeyStore(androidContext()) }
     single<AiSettingsRepository> { DataStoreAiSettingsRepository(androidContext()) }
     single { OpenRouterAuthService(get()) }
+    single<OpenRouterChatGateway> { OpenRouterChatClient() }
+    single {
+        AskAcademicQuestionUseCase(
+            apiKeyProvider = { get<EncryptedApiKeyStore>().read() },
+            settingsRepository = get(),
+            retrieveChunks = { query, limit -> get<LocalKnowledgeRetriever>().retrieve(query, limit) },
+            gateway = get(),
+        )
+    }
     single<AttendanceRepository> {
         AttendanceRepositoryImpl(subjectDao = get(), recordDao = get())
     }

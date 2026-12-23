@@ -52,11 +52,19 @@ class DataStoreAiSettingsRepository(context: Context) : AiSettingsRepository {
     }
 
     override suspend fun setAuthMode(mode: AuthMode) {
-        dataStore.edit { it[AUTH_MODE] = mode.name }
+        dataStore.edit {
+            it[AUTH_MODE] = mode.name
+            it[DAILY_LIMIT_REACHED] = false
+            it[LAST_RATE_LIMIT_RESET_EPOCH] = 0L
+        }
     }
 
     override suspend fun setSelectedModelId(modelId: String) {
-        dataStore.edit { it[SELECTED_MODEL_ID] = modelId.trim() }
+        dataStore.edit {
+            it[SELECTED_MODEL_ID] = modelId.trim()
+            it[DAILY_LIMIT_REACHED] = false
+            it[LAST_RATE_LIMIT_RESET_EPOCH] = 0L
+        }
     }
 
     override suspend fun setDailyRequestTracking(lastResetEpoch: Long, limitReached: Boolean) {

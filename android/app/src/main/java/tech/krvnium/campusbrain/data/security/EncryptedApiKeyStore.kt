@@ -3,6 +3,8 @@ package tech.krvnium.campusbrain.data.security
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import tech.krvnium.campusbrain.data.settings.DAILY_LIMIT_REACHED
+import tech.krvnium.campusbrain.data.settings.LAST_RATE_LIMIT_RESET_EPOCH
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import com.google.crypto.tink.aead.AeadKeyTemplates
@@ -29,6 +31,8 @@ class EncryptedApiKeyStore(context: Context) {
         val ciphertext = aead.encrypt(apiKey.toByteArray(Charsets.UTF_8), associatedData)
         appContext.aiSettingsDataStore.edit { preferences ->
             preferences[encryptedKey] = Base64.getEncoder().encodeToString(ciphertext)
+            preferences[DAILY_LIMIT_REACHED] = false
+            preferences[LAST_RATE_LIMIT_RESET_EPOCH] = 0L
         }
     }
 
@@ -39,7 +43,11 @@ class EncryptedApiKeyStore(context: Context) {
     }
 
     suspend fun clear() {
-        appContext.aiSettingsDataStore.edit { preferences -> preferences.remove(encryptedKey) }
+        appContext.aiSettingsDataStore.edit { preferences ->
+            preferences.remove(encryptedKey)
+            preferences[DAILY_LIMIT_REACHED] = false
+            preferences[LAST_RATE_LIMIT_RESET_EPOCH] = 0L
+        }
     }
 
     private companion object {
